@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Seedling Password Reset</title>
+<meta name="description" content="Choose a new password for your Seedling account.">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="stylesheet" href="style.css">
+<style>
+  .field { display: block; margin: 14px 0 0; }
+  .field span { display: block; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+  .field input {
+    width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--bg);
+    border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px;
+  }
+  .field input:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
+  form .button { width: 100%; margin-top: 18px; border: 0; cursor: pointer; font: inherit; font-weight: 700; }
+  form .button[disabled] { opacity: 0.6; cursor: default; }
+  .msg { margin-top: 14px; padding: 12px 14px; border-radius: 12px; font-size: 15px; }
+  .msg.error { background: #fde8ec; color: #9b1c3a; }
+  .msg.ok { background: #e3f7ef; color: #0f6b4c; }
+  @media (prefers-color-scheme: dark) {
+    .msg.error { background: #3a1621; color: #ffb3c4; }
+    .msg.ok { background: #12372b; color: #9ff0cf; }
+  }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<header class="hero">
+  <div class="wrap">
+    <nav>
+      <a class="brand" href="index.html"><img src="icon.png" alt="">Seedling</a>
+      <div class="links"><a href="index.html">Home</a><a href="support.html">Support</a><a href="privacy.html">Privacy</a></div>
+    </nav>
+    <div class="eyebrow" style="margin-top:36px">Your account</div>
+    <h1 style="margin-top:8px">Choose a new password</h1>
+    <p>Type a new password for your Seedling account. Then open the app and sign in with it.</p>
+  </div>
+</header>
+<main>
+  <div class="wrap">
+    <section class="card" id="formCard">
+      <form id="form" novalidate>
+        <label class="field"><span>New password (at least 8 characters)</span>
+          <input id="pw" type="password" autocomplete="new-password" minlength="8" required></label>
+        <label class="field"><span>Repeat new password</span>
+          <input id="pw2" type="password" autocomplete="new-password" minlength="8" required></label>
+        <button class="button" id="submit" type="submit">Save new password</button>
+        <div class="msg error" id="error" role="alert" hidden></div>
+      </form>
+    </section>
+    <section class="card" id="doneCard" hidden>
+      <h2>Your password is changed</h2>
+      <p>Open Seedling on your phone and sign in with your email and the new password.</p>
+    </section>
+    <section class="card" id="badLink" hidden>
+      <h2>This link doesn’t work</h2>
+      <p>The link is incomplete or was already used. In Seedling, tap <b>Forgot password?</b> on the sign-in screen to get a new email.</p>
+    </section>
+  </div>
+</main>
+<footer>
+  <div>&copy; 2026 Seedling</div>
+  <div style="margin-top:6px"><a href="support.html">Support</a><a href="privacy.html">Privacy Policy</a></div>
+</footer>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+(function () {
+  // The publishable (anon) key: it is public by design and only allows what the database rules allow.
+  var SUPABASE_URL = 'https://afjbyteoooddfvbdfbot.supabase.co';
+  var SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFmamJ5dGVvb29kZGZ2YmRmYm90Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTU5NjQ5NjgsImV4cCI6MjExMTU0MDk2OH0.Oxydb9O5xnd-DYR86fNFT4vmbnOZnko-R7jl9uVtbns';
+
+  var params = new URLSearchParams(location.search);
+  var tokenHash = params.get('token_hash');
+  // Remove the token from the address bar so it isn't kept in history or shared by accident.
+  if (tokenHash && history.replaceState) history.replaceState(null, '', location.pathname);
+
+  var formCard = document.getElementById('formCard');
+  var doneCard = document.getElementById('doneCard');
+  var badLink = document.getElementById('badLink');
+  var errorBox = document.getElementById('error');
+  var submit = document.getElementById('submit');
+
+  if (!tokenHash || !window.supabase) {
+    formCard.hidden = true;
+    badLink.hidden = false;
+    return;
+  }
+
+  var client = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+  });
+
+  var verifiedOnce = false;
+
+  function showError(text) {
+    errorBox.textContent = text;
+    errorBox.hidden = false;
+  }
+
+  document.getElementById('form').addEventListener('submit', async function (event) {
+    event.preventDefault();
+    errorBox.hidden = true;
+    var pw = document.getElementById('pw').value;
+    var pw2 = document.getElementById('pw2').value;
+    if (pw.length < 8) return showError('The password must be at least 8 characters.');
+    if (pw !== pw2) return showError('The two passwords do not match.');
+
+    submit.disabled = true;
+    submit.textContent = 'Saving…';
+    try {
+      // The token is used only now, on submit, so email scanners that open links can't use it up.
+      // A retry after a rejected password reuses the session instead of the (now used) token.
+      if (!verifiedOnce) {
+        var verified = await client.auth.verifyOtp({ token_hash: tokenHash, type: 'recovery' });
+        if (verified.error) {
+          formCard.hidden = true;
+          badLink.hidden = false;
+          return;
+        }
+        verifiedOnce = true;
+      }
+      var updated = await client.auth.updateUser({ password: pw });
+      if (updated.error) throw updated.error;
+      await client.auth.signOut();
+      formCard.hidden = true;
+      doneCard.hidden = false;
+    } catch (e) {
+      showError((e && e.message) || 'Something went wrong. Please try again.');
+      submit.disabled = false;
+      submit.textContent = 'Save new password';
+    }
+  });
+})();
+</script>
+</body>
+</html>
